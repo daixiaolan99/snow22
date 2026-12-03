@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172c35">
   <title>雪落山村 · 一场关于雪的数字艺术展</title>
+  <link rel="stylesheet" href="games.css">
   <style>
     :root{color-scheme:dark;--cream:#f3f1e7;--muted:#c0d0ce;--line:rgba(232,241,234,.25)}
     *{box-sizing:border-box}
@@ -78,6 +79,7 @@
           <div class="subtitle">在一场雪里，遇见时光。</div>
           <p class="description" id="description">第一片雪花落下来，山村慢慢安静。循着雪的足迹，走进东北冬日里的一段温柔时光。</p>
           <div class="hint"><span class="hint-icon" aria-hidden="true">↗</span><span>移动指针，与风雪相遇</span></div>
+          <button class="open-games" id="open-games">进入互动展区 <span aria-hidden="true">↗</span></button>
         </div>
       </main>
       <div class="side-label" aria-hidden="true">东北 · 冬日山村</div>
@@ -92,6 +94,21 @@
       </div>
     </div>
   </div>
+  <dialog class="games-dialog" id="games-dialog" aria-labelledby="games-title">
+    <div class="games-header">
+      <div><p class="games-kicker">A LITTLE WINTER ADVENTURE</p><h2 id="games-title">雪里的五个故事</h2></div>
+      <button class="games-close" id="close-games" aria-label="关闭互动展区">×</button>
+    </div>
+    <nav class="games-tabs" aria-label="选择小游戏">
+      <button data-game="trail">初雪寻迹</button><button data-game="flakes">接住雪花</button><button data-game="snowman">堆雪人</button><button data-game="lights">雪夜点灯</button><button data-game="thaw">雪融寻春</button>
+    </nav>
+    <div class="game-heading"><div><p id="game-chapter"></p><h3 id="game-title"></h3></div><div class="game-tools"><button id="game-sound" class="reset-game" aria-pressed="false">开启声音</button><button id="reset-game" class="reset-game">重新开始 ↺</button></div></div>
+    <p class="game-instruction" id="game-instruction"></p>
+    <div class="game-board" id="game-board"></div>
+    <div class="game-actions" id="game-actions"></div>
+    <p class="game-message" id="game-message" role="status" aria-live="polite"></p>
+    <p class="games-footer">点击或触碰画面中的元素，与冬天一起玩耍。</p>
+  </dialog>
   <script>
     (() => {
       const canvas = document.getElementById('landscape');
@@ -110,6 +127,7 @@
       let current = {snow:.37, cover:.55, warmth:0};
       let width, height, scale, ox, oy, pointer = {x:.5, y:.5, strength:0};
       let audioContext, soundEnabled = false;
+      let villageSnowman = null;
       const walker = {x:940, direction:1, elapsed:0, steps:0};
       const footprints = [];
       const flakes = Array.from({length:220}, () => ({x:Math.random(), y:Math.random(), size:Math.random(), speed:.3+Math.random()*.7, phase:Math.random()*7}));
@@ -178,6 +196,27 @@
         source.connect(filter);filter.connect(gain);gain.connect(audioContext.destination);
         source.start();
       }
+      document.addEventListener('snow-game-stage', event => {
+        selectStage(event.detail);
+        playing = false;
+        updatePlay();
+      });
+      document.addEventListener('snow-game-step', snowStep);
+      document.addEventListener('snow-game-snowman', event => { villageSnowman = event.detail; });
+      document.addEventListener('snow-game-spring', event => {
+        if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
+        const now = audioContext.currentTime;
+        const tone = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        tone.type = 'sine';
+        tone.frequency.setValueAtTime([650,780,520,880][event.detail],now);
+        tone.frequency.exponentialRampToValueAtTime([900,1050,680,1150][event.detail],now+.18);
+        gain.gain.setValueAtTime(.0001,now);
+        gain.gain.exponentialRampToValueAtTime(.065,now+.03);
+        gain.gain.exponentialRampToValueAtTime(.0001,now+.3);
+        tone.connect(gain);gain.connect(audioContext.destination);
+        tone.start(now);tone.stop(now+.31);
+      });
       function resize() {
         width = innerWidth; height = innerHeight;
         const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -239,7 +278,7 @@
             walker.steps++;
             footprints.push({x:walker.x, y:712+(walker.steps%2)*4, age:0});
             if (footprints.length > 18) footprints.shift();
-            snowStep();
+            if (!document.getElementById('games-dialog').open) snowStep();
           }
         }
         for (const print of footprints) {
@@ -258,6 +297,15 @@
         ctx.fillStyle='#d2aa8c';ctx.beginPath();ctx.arc(0,-54,7,0,Math.PI*2);ctx.fill();
         ctx.fillStyle='#3e5149';ctx.beginPath();ctx.arc(0,-58,7,Math.PI,0);ctx.lineTo(7,-56);ctx.lineTo(-7,-56);ctx.fill();
         ctx.fillStyle='#dfc5a5';ctx.fillRect(-8,-49,17,3);
+        ctx.restore();
+      }
+      function drawVillageSnowman() {
+        if (!villageSnowman) return;
+        ctx.save();ctx.translate(1175,724);
+        ctx.fillStyle='#eaf2e8';ctx.beginPath();ctx.arc(0,-11,11,0,Math.PI*2);ctx.arc(0,-27,8,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='#735d48';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-8,-14);ctx.lineTo(-17,-21);ctx.moveTo(8,-14);ctx.lineTo(17,-21);ctx.stroke();
+        ctx.fillStyle=villageSnowman.scarf==='blue'?'#4b7991':'#a65a50';ctx.fillRect(-8,-22,16,4);
+        ctx.fillStyle='#43584d';ctx.fillRect(-4,-29,2,2);ctx.fillRect(2,-29,2,2);
         ctx.restore();
       }
       function draw(time,dt) {
@@ -294,6 +342,7 @@
         ctx.fillStyle=`rgba(167,187,178,${.18+current.warmth*.12})`;ctx.fill();
         ctx.strokeStyle='rgba(113,137,126,.38)';ctx.lineWidth=3;
         for(let i=0;i<8;i++){let x=795+i*45,y=755+Math.sin(i*.4)*4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y-30);ctx.moveTo(x,y-22);ctx.lineTo(x+45,y-24);ctx.stroke();}
+        drawVillageSnowman();
         drawWalker(dt);
         tree(145,825,1.45,'#4b685a',current.cover);
         tree(35,760,1,'#597669',current.cover);
@@ -320,5 +369,6 @@
       resize();updatePlay();requestAnimationFrame(tick);
     })();
   </script>
+  <script src="games.js"></script>
 </body>
 </html>
