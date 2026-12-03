@@ -21,7 +21,9 @@
     .brand-mark{width:33px;height:33px;border:1px solid rgba(255,255,255,.7);border-radius:50%;display:grid;place-items:center;font-size:19px;line-height:1}
     .brand-name{font-size:13px;letter-spacing:.3em;white-space:nowrap}
     .header-right{display:flex;align-items:center;gap:22px;font-family:Arial,sans-serif;font-size:10px;letter-spacing:.18em;color:#e3eae4}
-    .header-right span:last-child{border:1px solid var(--line);border-radius:30px;padding:9px 14px}
+    .header-right .journey-label,.sound{border:1px solid var(--line);border-radius:30px;padding:9px 14px}
+    .sound{background:rgba(20,40,44,.25);font-size:11px;letter-spacing:.1em;white-space:nowrap}
+    .sound-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     main{flex:1;display:flex;align-items:center;padding:55px 0 100px}
     .intro{max-width:510px;margin-top:-3vh}
     .eyebrow{display:flex;align-items:center;gap:12px;font-family:Arial,sans-serif;font-size:10px;letter-spacing:.24em;color:#e5eee7}
@@ -49,7 +51,7 @@
     .play{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0 0 4px;white-space:nowrap;font-size:11px;letter-spacing:.13em}
     .play-icon{display:grid;place-items:center;border:1px solid rgba(255,255,255,.65);width:36px;height:36px;border-radius:50%;font:13px Arial,sans-serif}
     @media(max-width:700px){
-      .frame{padding:23px 24px 25px}.header-right span:first-child{display:none}.header-right span:last-child{padding:8px 10px;font-size:9px}
+      .frame{padding:23px 24px 25px}.header-right span{display:none}.sound{padding:8px 10px}
       main{align-items:flex-start;padding:15vh 0 70px}.intro{margin:0}.description{max-width:300px;font-size:12px}
       h1{font-size:clamp(52px,13vw,78px)}.side-label{right:24px;top:41%}
       .bottom{grid-template-columns:1fr auto;gap:22px}.chapter{grid-column:1/-1}.chapter-no{font-size:33px}
@@ -66,8 +68,9 @@
     <div class="frame">
       <header>
         <div class="brand"><span class="brand-mark" aria-hidden="true">❄</span><span class="brand-name">雪落山村</span></div>
-        <div class="header-right"><span>AN INTERACTIVE EXHIBITION</span><span>一场关于雪的旅行</span></div>
+        <div class="header-right"><span>AN INTERACTIVE EXHIBITION</span><span class="journey-label">一场关于雪的旅行</span><button class="sound" id="sound" aria-pressed="false">开启声音</button></div>
       </header>
+      <div class="sound-status" id="sound-status" role="status"></div>
       <main>
         <div class="intro">
           <div class="eyebrow">A WINTER'S JOURNEY &nbsp; / &nbsp; 01 — 03</div>
@@ -100,10 +103,15 @@
       ];
       const buttons = [...document.querySelectorAll('.stage')];
       const play = document.getElementById('play');
+      const soundButton = document.getElementById('sound');
+      const soundStatus = document.getElementById('sound-status');
       const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
       let stage = 0, playing = !reduceMotion, changedAt = performance.now(), last = changedAt;
       let current = {snow:.37, cover:.55, warmth:0};
       let width, height, scale, ox, oy, pointer = {x:.5, y:.5, strength:0};
+      let audioContext, soundEnabled = false;
+      const walker = {x:940, direction:1, elapsed:0, steps:0};
+      const footprints = [];
       const flakes = Array.from({length:220}, () => ({x:Math.random(), y:Math.random(), size:Math.random(), speed:.3+Math.random()*.7, phase:Math.random()*7}));
       const smoke = Array.from({length:12}, (_,i) => i/12);
       function selectStage(index) {
@@ -123,6 +131,53 @@
       }
       buttons.forEach((button,i) => button.addEventListener('click', () => { selectStage(i); playing = false; updatePlay(); }));
       play.addEventListener('click', () => { playing = !playing; changedAt = performance.now(); updatePlay(); });
+      soundButton.addEventListener('click', async () => {
+        if (soundEnabled) {
+          soundEnabled = false;
+          soundButton.setAttribute('aria-pressed','false');
+          soundButton.textContent = '开启声音';
+          soundStatus.textContent = '声音已关闭';
+          return;
+        }
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) {
+          soundStatus.textContent = '当前浏览器不支持声音播放';
+          soundButton.textContent = '声音不可用';
+          return;
+        }
+        try {
+          audioContext ||= new AudioContext();
+          await audioContext.resume();
+          if (audioContext.state !== 'running') throw new Error('Audio context did not start');
+          soundEnabled = true;
+          soundButton.setAttribute('aria-pressed','true');
+          soundButton.textContent = '关闭声音';
+          soundStatus.textContent = reduceMotion ? '声音已开启；由于减少动态效果设置，人物保持静止' : '声音已开启';
+        } catch (error) {
+          console.error('无法开启声音', error);
+          soundStatus.textContent = '无法开启声音，请检查浏览器声音设置后重试';
+          soundButton.textContent = '声音开启失败，重试';
+        }
+      });
+      function snowStep() {
+        if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
+        const duration = .19;
+        const buffer = audioContext.createBuffer(1, Math.ceil(audioContext.sampleRate * duration), audioContext.sampleRate);
+        const samples = buffer.getChannelData(0);
+        for (let i=0;i<samples.length;i++) {
+          const t=i/audioContext.sampleRate;
+          const crunch=Math.exp(-t*18) + .4*Math.exp(-Math.abs(t-.055)*85);
+          samples[i]=(Math.random()*2-1)*crunch;
+        }
+        const source=audioContext.createBufferSource();
+        const filter=audioContext.createBiquadFilter();
+        const gain=audioContext.createGain();
+        source.buffer=buffer;
+        filter.type='bandpass';filter.frequency.value=1300;filter.Q.value=.55;
+        gain.gain.value=.18*(.55+current.cover*.45);
+        source.connect(filter);filter.connect(gain);gain.connect(audioContext.destination);
+        source.start();
+      }
       function resize() {
         width = innerWidth; height = innerHeight;
         const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -171,6 +226,40 @@
         ctx.fillStyle='#55554c';ctx.fillRect(22,-137,11,22);
         ctx.restore();
       }
+      function drawWalker(dt) {
+        if (!reduceMotion) {
+          walker.x += walker.direction*dt*.019;
+          if (walker.x >= 1190 || walker.x <= 900) {
+            walker.x = Math.max(900,Math.min(1190,walker.x));
+            walker.direction *= -1;
+          }
+          walker.elapsed += dt;
+          if (walker.elapsed >= 650) {
+            walker.elapsed -= 650;
+            walker.steps++;
+            footprints.push({x:walker.x, y:712+(walker.steps%2)*4, age:0});
+            if (footprints.length > 18) footprints.shift();
+            snowStep();
+          }
+        }
+        for (const print of footprints) {
+          print.age += dt;
+          ctx.fillStyle=`rgba(103,130,121,${Math.max(0,.35*(1-print.age/20000))})`;
+          ctx.beginPath();ctx.ellipse(print.x,print.y,5,2,0,0,Math.PI*2);ctx.fill();
+        }
+        while (footprints.length && footprints[0].age > 20000) footprints.shift();
+        const stride=reduceMotion ? 0 : Math.sin(walker.elapsed/650*Math.PI*2)*8;
+        ctx.save();ctx.translate(walker.x,710);ctx.scale(walker.direction,1);
+        ctx.fillStyle='rgba(59,76,68,.22)';ctx.beginPath();ctx.ellipse(0,3,14,4,0,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='#384842';ctx.lineWidth=5;ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(-2,-22);ctx.lineTo(-5-stride,0);ctx.moveTo(2,-22);ctx.lineTo(5+stride,0);ctx.stroke();
+        path([[-9,-49],[7,-49],[12,-20],[-11,-20]],'#8b5145');
+        ctx.strokeStyle='#74463d';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(6,-44);ctx.lineTo(12+stride*.3,-29);ctx.stroke();
+        ctx.fillStyle='#d2aa8c';ctx.beginPath();ctx.arc(0,-54,7,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#3e5149';ctx.beginPath();ctx.arc(0,-58,7,Math.PI,0);ctx.lineTo(7,-56);ctx.lineTo(-7,-56);ctx.fill();
+        ctx.fillStyle='#dfc5a5';ctx.fillRect(-8,-49,17,3);
+        ctx.restore();
+      }
       function draw(time,dt) {
         const target=stages[stage];
         const easing=1-Math.exp(-dt/1800);
@@ -205,6 +294,7 @@
         ctx.fillStyle=`rgba(167,187,178,${.18+current.warmth*.12})`;ctx.fill();
         ctx.strokeStyle='rgba(113,137,126,.38)';ctx.lineWidth=3;
         for(let i=0;i<8;i++){let x=795+i*45,y=755+Math.sin(i*.4)*4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y-30);ctx.moveTo(x,y-22);ctx.lineTo(x+45,y-24);ctx.stroke();}
+        drawWalker(dt);
         tree(145,825,1.45,'#4b685a',current.cover);
         tree(35,760,1,'#597669',current.cover);
         // A faint wisp above the chimney.
